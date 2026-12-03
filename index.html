@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuenta atrás: Navidad y Semana Santa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #1b1030;
+    --surface: #26183f;
+    --text: #f4eefb;
+    --muted: #a99bc4;
+    --line: #3a2a5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Figtree", system-ui, sans-serif;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 {
+    font-family: "Big Shoulders Display", Impact, sans-serif;
+    font-weight: 800;
+    font-size: clamp(2.2rem, 7vw, 3.6rem);
+    margin: 0 0 4px;
+    letter-spacing: .01em;
+  }
+  .sub { color: var(--muted); margin: 0 0 36px; }
+
+  .evento {
+    border-left: 6px solid var(--acento);
+    background: var(--surface);
+    padding: 20px 24px;
+    margin-bottom: 14px;
+    border-radius: 4px 14px 14px 4px;
+  }
+  .evento.destacado { padding: 28px 24px 32px; }
+  .cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; align-items: baseline; }
+  .nombre { font-size: 1.15rem; font-weight: 600; margin: 0; }
+  .destacado .nombre { font-size: 1.5rem; }
+  .fecha { color: var(--muted); font-size: .95rem; }
+  .hoy { color: var(--acento); font-weight: 600; }
+
+  .tiempo { display: flex; gap: clamp(12px, 4vw, 32px); margin-top: 10px; }
+  .bloque { min-width: 0; }
+  .num {
+    display: block;
+    font-family: "Big Shoulders Display", Impact, sans-serif;
+    font-weight: 800;
+    font-size: clamp(2.4rem, 11vw, 4rem);
+    line-height: 1;
+    color: var(--acento);
+    font-variant-numeric: tabular-nums;
+  }
+  .destacado .num { font-size: clamp(3.4rem, 17vw, 7rem); }
+  .etq { color: var(--muted); font-size: .85rem; }
+
+  footer { color: var(--muted); font-size: .85rem; margin-top: 28px; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>¿Cuánto falta?</h1>
+  <p class="sub">Cuentas atrás en tiempo real. Las fechas se calculan solas cada año.</p>
+  <section id="lista" aria-live="off"></section>
+  <footer>Todos los eventos son a las 11:30, hora de tu dispositivo.</footer>
+</main>
+
+<script>
+// ---------- Configuración ----------
+const HORA = 11, MINUTO = 30;
+
+// Domingo de Pascua (algoritmo gregoriano de Meeus/Jones/Butcher)
+function pascua(anio) {
+  const a = anio % 19, b = Math.floor(anio / 100), c = anio % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31);      // 3 = marzo, 4 = abril
+  const dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return { mes, dia };
+}
+
+// Fecha de Pascua + desplazamiento en días, a la hora configurada
+function relativaAPascua(anio, dias) {
+  const { mes, dia } = pascua(anio);
+  return new Date(anio, mes - 1, dia + dias, HORA, MINUTO, 0);
+}
+
+// Para añadir un evento nuevo, solo hay que añadir una línea aquí.
+const EVENTOS = [
+  { id: "nochebuena",   nombre: "Nochebuena",       acento: "#f2c14e", fecha: a => new Date(a, 11, 24, HORA, MINUTO) },
+  { id: "nochevieja",   nombre: "Nochevieja",       acento: "#6fd3b0", fecha: a => new Date(a, 11, 31, HORA, MINUTO) },
+  { id: "ramos",        nombre: "Domingo de Ramos", acento: "#a9cf5b", fecha: a => relativaAPascua(a, -7) },
+  { id: "jueves-santo", nombre: "Jueves Santo",     acento: "#d96aa0", fecha: a => relativaAPascua(a, -3) },
+];
+
+// ---------- Lógica ----------
+// Próxima ocurrencia: este año si no ha pasado; si no, el siguiente
+function proxima(evento, ahora) {
+  const anio = ahora.getFullYear();
+  for (let a = anio; a <= anio + 1; a++) {
+    const f = evento.fecha(a);
+    if (f > ahora) return f;
+  }
+}
+
+const fmtFecha = new Intl.DateTimeFormat("es-ES", {
+  weekday: "long", day: "numeric", month: "long", year: "numeric"
+});
+const dosDigitos = n => String(n).padStart(2, "0");
+const plural = (n, s, p) => (n === 1 ? s : p);
+
+const lista = document.getElementById("lista");
+const filas = new Map(); // id -> referencias al DOM
+
+function crearFila(ev) {
+  const sec = document.createElement("article");
+  sec.className = "evento";
+  sec.style.setProperty("--acento", ev.acento);
+  sec.innerHTML = `
+    <div class="cabecera">
+      <h2 class="nombre"></h2>
+      <span class="fecha"></span>
+    </div>
+    <div class="tiempo">
+      ${["dias", "horas", "min", "seg"].map(k =>
+        `<div class="bloque"><span class="num" data-k="${k}">--</span><span class="etq" data-e="${k}"></span></div>`
+      ).join("")}
+    </div>`;
+  sec.querySelector(".nombre").textContent = ev.nombre;
+  const ref = {
+    sec,
+    fecha: sec.querySelector(".fecha"),
+    num: Object.fromEntries([...sec.querySelectorAll(".num")].map(n => [n.dataset.k, n])),
+    etq: Object.fromEntries([...sec.querySelectorAll(".etq")].map(n => [n.dataset.e, n])),
+  };
+  filas.set(ev.id, ref);
+  return ref;
+}
+
+function actualizar() {
+  const ahora = new Date();
+  const items = EVENTOS
+    .map(ev => ({ ev, destino: proxima(ev, ahora) }))
+    .sort((x, y) => x.destino - y.destino);
+
+  items.forEach(({ ev, destino }, idx) => {
+    const ref = filas.get(ev.id) || crearFila(ev);
+    // Mantener el orden: el más cercano arriba y destacado
+    if (lista.children[idx] !== ref.sec) lista.insertBefore(ref.sec, lista.children[idx] || null);
+    ref.sec.classList.toggle("destacado", idx === 0);
+
+    let resto = Math.floor((destino - ahora) / 1000);
+    const dias = Math.floor(resto / 86400); resto %= 86400;
+    const horas = Math.floor(resto / 3600); resto %= 3600;
+    const min = Math.floor(resto / 60), seg = resto % 60;
+
+    ref.num.dias.textContent = dias;
+    ref.num.horas.textContent = dosDigitos(horas);
+    ref.num.min.textContent = dosDigitos(min);
+    ref.num.seg.textContent = dosDigitos(seg);
+    ref.etq.dias.textContent = plural(dias, "día", "días");
+    ref.etq.horas.textContent = plural(horas, "hora", "horas");
+    ref.etq.min.textContent = "min";
+    ref.etq.seg.textContent = "seg";
+
+    const txt = fmtFecha.format(destino);
+    const esHoy = destino.toDateString() === ahora.toDateString();
+    ref.fecha.innerHTML = esHoy ? `<span class="hoy">¡Es hoy!</span> ${txt}` : txt;
+  });
+}
+
+actualizar();
+setInterval(actualizar, 1000);
+</script>
+</body>
+</html>
